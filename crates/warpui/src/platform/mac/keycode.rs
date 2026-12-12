@@ -84,6 +84,62 @@ pub fn modifier_code(keystroke: &Keystroke) -> u16 {
     code
 }
 
+/// Returns the character the key produces on a US-QWERTY layout. Letters are uppercased when
+/// `shift` is held, matching how macOS bindings such as `cmd-shift-C` are written.
+pub(crate) fn us_qwerty_char(key_code: KeyCode, shift: bool) -> Option<char> {
+    let (unshifted, shifted) = match key_code {
+        KeyCode::KeyA => ('a', 'A'),
+        KeyCode::KeyB => ('b', 'B'),
+        KeyCode::KeyC => ('c', 'C'),
+        KeyCode::KeyD => ('d', 'D'),
+        KeyCode::KeyE => ('e', 'E'),
+        KeyCode::KeyF => ('f', 'F'),
+        KeyCode::KeyG => ('g', 'G'),
+        KeyCode::KeyH => ('h', 'H'),
+        KeyCode::KeyI => ('i', 'I'),
+        KeyCode::KeyJ => ('j', 'J'),
+        KeyCode::KeyK => ('k', 'K'),
+        KeyCode::KeyL => ('l', 'L'),
+        KeyCode::KeyM => ('m', 'M'),
+        KeyCode::KeyN => ('n', 'N'),
+        KeyCode::KeyO => ('o', 'O'),
+        KeyCode::KeyP => ('p', 'P'),
+        KeyCode::KeyQ => ('q', 'Q'),
+        KeyCode::KeyR => ('r', 'R'),
+        KeyCode::KeyS => ('s', 'S'),
+        KeyCode::KeyT => ('t', 'T'),
+        KeyCode::KeyU => ('u', 'U'),
+        KeyCode::KeyV => ('v', 'V'),
+        KeyCode::KeyW => ('w', 'W'),
+        KeyCode::KeyX => ('x', 'X'),
+        KeyCode::KeyY => ('y', 'Y'),
+        KeyCode::KeyZ => ('z', 'Z'),
+        KeyCode::Digit1 => ('1', '!'),
+        KeyCode::Digit2 => ('2', '@'),
+        KeyCode::Digit3 => ('3', '#'),
+        KeyCode::Digit4 => ('4', '$'),
+        KeyCode::Digit5 => ('5', '%'),
+        KeyCode::Digit6 => ('6', '^'),
+        KeyCode::Digit7 => ('7', '&'),
+        KeyCode::Digit8 => ('8', '*'),
+        KeyCode::Digit9 => ('9', '('),
+        KeyCode::Digit0 => ('0', ')'),
+        KeyCode::Minus => ('-', '_'),
+        KeyCode::Equal => ('=', '+'),
+        KeyCode::BracketLeft => ('[', '{'),
+        KeyCode::BracketRight => (']', '}'),
+        KeyCode::Backslash => ('\\', '|'),
+        KeyCode::Semicolon => (';', ':'),
+        KeyCode::Quote => ('\'', '"'),
+        KeyCode::Comma => (',', '<'),
+        KeyCode::Period => ('.', '>'),
+        KeyCode::Slash => ('/', '?'),
+        KeyCode::Backquote => ('`', '~'),
+        _ => return None,
+    };
+    Some(if shift { shifted } else { unshifted })
+}
+
 // The following types and functions are taken from winit's appkit implementation.
 // We redefine them here to avoid needing to include the entirety of winit as a dependency for MacOS.
 // --------------------------------------------------------------------------------------------------------

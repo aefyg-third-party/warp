@@ -9,7 +9,7 @@ use warpui_core::event::{KeyEventDetails, ModifiersState};
 use warpui_core::keymap::Keystroke;
 use warpui_core::platform::keyboard::{KeyCode, PhysicalKey};
 
-use super::keycode::{Keycode, scancode_to_physicalkey};
+use super::keycode::{Keycode, scancode_to_physicalkey, us_qwerty_char};
 use super::utils::unicode_char_to_key;
 
 // Unpublished but widely known and stable flags for distinguishing left/right alt.
@@ -33,6 +33,22 @@ fn native_key_code_to_key_code(native_key_code: u16) -> Option<KeyCode> {
         PhysicalKey::Code(key_code) => Some(key_code),
         _ => None,
     }
+}
+
+/// Returns the key a chord shortcut is matched on.
+///
+/// Non-Latin layouts (Cyrillic, Greek, etc.) report a non-ASCII character in
+/// `charactersIgnoringModifiers` even while Cmd or Ctrl is held, so bindings like `shift-cmd-}`
+/// never match. For such chords the US-QWERTY character at the same physical key is used
+/// instead, as on Linux and Windows.
+fn chord_key(chars: &str, native_key_code: u16, cmd_or_ctrl: bool, shift: bool) -> String {
+    if !cmd_or_ctrl || chars.is_ascii() {
+        return chars.to_owned();
+    }
+    native_key_code_to_key_code(native_key_code)
+        .and_then(|code| us_qwerty_char(code, shift))
+        .map(String::from)
+        .unwrap_or_else(|| chars.to_owned())
 }
 
 /// # Safety
@@ -78,18 +94,23 @@ pub unsafe fn from_native(
                     .to_str()
                     .ok()?;
 
-                let unmodified_chars = {
-                    let first_char = unmodified_chars.chars().next()?;
-                    unicode_char_to_key(first_char as u16).unwrap_or(unmodified_chars)
+                let ctrl = native_modifiers.contains(NSEventModifierFlags::Control);
+                let shift = native_modifiers.contains(NSEventModifierFlags::Shift);
+                let cmd = native_modifiers.contains(NSEventModifierFlags::Command);
+
+                let first_char = unmodified_chars.chars().next()?;
+                let key = match unicode_char_to_key(first_char as u16) {
+                    Some(name) => name.to_owned(),
+                    None => chord_key(unmodified_chars, native_event.keyCode(), cmd || ctrl, shift),
                 };
 
                 let keystroke = Keystroke {
-                    ctrl: native_modifiers.contains(NSEventModifierFlags::Control),
+                    ctrl,
                     alt: native_modifiers.contains(NSEventModifierFlags::Option),
-                    shift: native_modifiers.contains(NSEventModifierFlags::Shift),
-                    cmd: native_modifiers.contains(NSEventModifierFlags::Command),
+                    shift,
+                    cmd,
                     meta: false, /* handled separately */
-                    key: unmodified_chars.into(),
+                    key,
                 };
 
                 let characters = native_event.characters();
@@ -252,3 +273,7 @@ pub unsafe fn from_native(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "event_tests.rs"]
+mod tests;
