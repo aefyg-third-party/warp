@@ -5,7 +5,7 @@ use lazy_static::lazy_static;
 use winit::event::ElementState;
 #[cfg(windows)]
 use winit::keyboard::NativeKey;
-use winit::keyboard::{Key, ModifiersState, NamedKey};
+use winit::keyboard::{Key, ModifiersState, NamedKey, PhysicalKey};
 #[cfg(not(target_family = "wasm"))]
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
@@ -100,25 +100,14 @@ pub fn convert_keyboard_input_event(
         {
             input.key_without_modifiers()
         }
-        // On Windows, non-Latin keyboard layouts (Cyrillic, Greek, Arabic, etc.) translate
-        // the physical key to a non-ASCII character even when Ctrl/Cmd is held. That makes
-        // bindings like `ctrl-c` / `ctrl-v` fail to match. Fall back to the US-QWERTY
-        // position so chord shortcuts work regardless of the active layout — same approach
-        // used by VS Code, JetBrains, and Chromium. Issue #9036.
-        //
-        // Right-Alt is excluded because Windows reports AltGr as Ctrl+Alt; without this
-        // guard, AltGr-produced characters (e.g. `€` on a German layout) would be rewritten
-        // into a spurious chord and the typed character would be swallowed.
-        #[cfg(windows)]
-        Key::Character(c)
-            if (window_state.modifiers.control_key() || window_state.modifiers.super_key())
-                && !window_state.right_alt_pressed
-                && !c.is_ascii() =>
-        {
-            us_qwerty_fallback_for_chord(&input.physical_key, shift)
-                .map(|s| Key::Character(s.into()))
-                .unwrap_or_else(|| input.logical_key.clone())
-        }
+        #[cfg(any(windows, target_os = "linux"))]
+        _ => chord_key(
+            input.logical_key,
+            &input.physical_key,
+            window_state.modifiers,
+            window_state.right_alt_pressed,
+        ),
+        #[cfg(not(any(windows, target_os = "linux")))]
         _ => input.logical_key,
     };
     let input_key = get_input_key(&logical_key, shift);
@@ -271,19 +260,43 @@ fn convert_key(key: Key) -> Option<Cow<'static, str>> {
     Some(Cow::Borrowed(value))
 }
 
-/// Maps a winit `PhysicalKey` to the US-QWERTY character it would produce. Used on Windows
-/// to recover layout-independent chord shortcuts (e.g. `ctrl-c`) when a non-Latin keyboard
-/// layout has translated the logical key to a non-ASCII character.
+/// Returns the key a chord shortcut is matched on.
+///
+/// Non-Latin layouts (Cyrillic, Greek, Arabic, etc.) translate the key to a non-ASCII character
+/// even while Ctrl or Super is held, so bindings like `ctrl-v` would never match. For such chords
+/// the US-QWERTY character at the same physical position is used instead, as VS Code, JetBrains
+/// and Chromium do. See #9036 and #8682.
+///
+/// Right-Alt is excluded because Windows reports AltGr as Ctrl+Alt: rewriting AltGr-produced
+/// characters (e.g. `€` on a German layout) into a chord would swallow them.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+fn chord_key(
+    logical_key: Key,
+    physical_key: &PhysicalKey,
+    modifiers: ModifiersState,
+    right_alt_pressed: bool,
+) -> Key {
+    let is_non_latin_chord = (modifiers.control_key() || modifiers.super_key())
+        && !right_alt_pressed
+        && matches!(&logical_key, Key::Character(c) if !c.is_ascii());
+    if !is_non_latin_chord {
+        return logical_key;
+    }
+    us_qwerty_fallback_for_chord(physical_key, modifiers.shift_key())
+        .map(|s| Key::Character(s.into()))
+        .unwrap_or(logical_key)
+}
+
+/// Maps a winit `PhysicalKey` to the US-QWERTY character it would produce, so that chord shortcuts
+/// (e.g. `ctrl-c`) stay layout-independent when a non-Latin layout has translated the logical key
+/// to a non-ASCII character.
 ///
 /// Returns `None` for keys outside the standard letter/digit/punctuation set (function keys,
 /// modifiers, navigation keys, etc.), since those either aren't typically used in chord
 /// bindings as character keys or are already handled via `NamedKey` in `convert_key`.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn us_qwerty_fallback_for_chord(
-    physical_key: &winit::keyboard::PhysicalKey,
-    shift: bool,
-) -> Option<&'static str> {
-    use winit::keyboard::{KeyCode, PhysicalKey};
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+fn us_qwerty_fallback_for_chord(physical_key: &PhysicalKey, shift: bool) -> Option<&'static str> {
+    use winit::keyboard::KeyCode;
     let PhysicalKey::Code(code) = physical_key else {
         return None;
     };

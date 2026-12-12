@@ -1,7 +1,7 @@
 use winit::keyboard::Key::Character;
-use winit::keyboard::{KeyCode, NativeKeyCode, PhysicalKey, SmolStr};
+use winit::keyboard::{KeyCode, ModifiersState, NativeKeyCode, PhysicalKey, SmolStr};
 
-use super::{get_input_key, us_qwerty_fallback_for_chord};
+use super::{chord_key, convert_key, get_input_key, us_qwerty_fallback_for_chord};
 
 #[test]
 fn test_get_input_key() {
@@ -158,4 +158,118 @@ fn us_qwerty_fallback_returns_none_for_unidentified_physical_key() {
             "unidentified key should not have a chord fallback (shift={shift})",
         );
     }
+}
+
+/// Returns the binding key `convert_keyboard_input_event` produces when the layout reports
+/// `layout_char` for the `physical` key.
+fn chord_binding(
+    layout_char: &str,
+    physical: KeyCode,
+    modifiers: ModifiersState,
+    right_alt_pressed: bool,
+) -> String {
+    let key = chord_key(
+        Character(SmolStr::from(layout_char)),
+        &PhysicalKey::Code(physical),
+        modifiers,
+        right_alt_pressed,
+    );
+    convert_key(get_input_key(&key, modifiers.shift_key()))
+        .expect("character keys always convert")
+        .to_string()
+}
+
+#[test]
+fn russian_layout_chords_resolve_to_the_latin_binding_key() {
+    // Regression test for pasting/copying on a Russian layout: the V and C keys report "м" and
+    // "с", but the bindings are `ctrl-v` / `ctrl-shift-V` / `ctrl-c`.
+    assert_eq!(
+        chord_binding("м", KeyCode::KeyV, ModifiersState::CONTROL, false),
+        "v"
+    );
+    assert_eq!(
+        chord_binding(
+            "м",
+            KeyCode::KeyV,
+            ModifiersState::CONTROL | ModifiersState::SHIFT,
+            false
+        ),
+        "V"
+    );
+    assert_eq!(
+        chord_binding("с", KeyCode::KeyC, ModifiersState::CONTROL, false),
+        "c"
+    );
+    assert_eq!(
+        chord_binding("м", KeyCode::KeyV, ModifiersState::SUPER, false),
+        "v"
+    );
+}
+
+#[test]
+fn russian_layout_bracket_chords_resolve_to_the_latin_binding_key() {
+    // On a Russian layout the [ and ] keys report "х" / "ъ" ("Х" / "Ъ" with shift), but the
+    // pane navigation bindings on Linux are `ctrl-shift-{` / `ctrl-shift-}`.
+    assert_eq!(
+        chord_binding(
+            "Х",
+            KeyCode::BracketLeft,
+            ModifiersState::CONTROL | ModifiersState::SHIFT,
+            false
+        ),
+        "{"
+    );
+    assert_eq!(
+        chord_binding(
+            "Ъ",
+            KeyCode::BracketRight,
+            ModifiersState::CONTROL | ModifiersState::SHIFT,
+            false
+        ),
+        "}"
+    );
+}
+
+#[test]
+fn non_latin_layout_typed_text_is_not_rewritten() {
+    // Without Ctrl/Super the layout character must reach the input untouched.
+    assert_eq!(
+        chord_binding("м", KeyCode::KeyV, ModifiersState::empty(), false),
+        "м"
+    );
+    assert_eq!(
+        chord_binding("м", KeyCode::KeyV, ModifiersState::SHIFT, false),
+        "М"
+    );
+    assert_eq!(
+        chord_binding("м", KeyCode::KeyV, ModifiersState::ALT, false),
+        "м"
+    );
+    // AltGr output must not be turned into a chord.
+    assert_eq!(
+        chord_binding("€", KeyCode::KeyE, ModifiersState::CONTROL, true),
+        "€"
+    );
+    assert_eq!(
+        chord_binding(
+            "€",
+            KeyCode::KeyE,
+            ModifiersState::CONTROL | ModifiersState::ALT,
+            true
+        ),
+        "€"
+    );
+}
+
+#[test]
+fn latin_layout_chords_are_unchanged() {
+    // Dvorak puts "j" on the physical C position; ASCII keys keep their logical meaning.
+    assert_eq!(
+        chord_binding("j", KeyCode::KeyC, ModifiersState::CONTROL, false),
+        "j"
+    );
+    assert_eq!(
+        chord_binding("v", KeyCode::KeyV, ModifiersState::CONTROL, false),
+        "v"
+    );
 }
